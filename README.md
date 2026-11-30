@@ -4,8 +4,8 @@ A high-performance, battery-efficient iOS tweak for Instagram that implements **
 
 ## What It Does
 When Instagram is minimized (swiped up to home or app switcher):
-1. **Zero Memory/RAM Purging**: Prevents Instagram from flushing feed data, reels (sundial) video segments, stories, and image caches from RAM.
-2. **Zero Warm-Start Feed Reloading**: Spoofs warm-start intervals to infinite thresholds and background elapsed time to `0.0s`, completely neutralizing Instagram's forced feed reload on return.
+1. **Image Cache Retention**: Prevents Instagram from flushing its in-memory image caches while minimized.
+2. **Zero Warm-Start Feed Reloading**: Spoofs warm-start refresh intervals to 24h and returns `NO` from the hot-start refresh check, neutralizing Instagram's forced feed reload on return.
 3. **Exact Scroll Position Retention**: Blocks Instagram's automated `scrollToTopAnimated:` on warm-start restoration while preserving manual user scroll-to-top actions (e.g. tapping the status bar).
 4. **0% Battery Waste & 0 Heating**: Unlike virtual keep-alive loops that spin background CPU threads, this tweak allows the iOS kernel to suspend threads naturally when minimized.
 
@@ -14,21 +14,19 @@ When Instagram is minimized (swiped up to home or app switcher):
 ## Technical Mechanism (Approach 2)
 
 ### 1. Memory Purge Neutralization
-- **Stories & Reels**: Hooks `-[IGHomeSundialFeedStoriesManager ios_purge_26_q2_IGHomeSundialFeedStoriesManager_handleAppDidEnterBackground]` and `handleAppDidEnterBackground` -> safe NO-OP.
-- **Image Caches**: Intercepts `clearMemoryCache:`, `clearInMemoryCache`, and `clearInnerMemoryCache` on `IGUnifiedImageMemoryCache`, `_IGImageServiceMemoryCache`, and `MOSImageMemoryCache` during background transitions.
-- **Auxiliary Controllers**: Hooks background purge handlers across `IGMetaAIReelsMidcardSectionController`, `IGShortDramaSeriesPageViewController`, and `IGDirectVoiceRecordViewController`.
+- **Image Caches**: Suppresses `clearMemoryCache:` on `IGUnifiedImageMemoryCache`, `_IGImageServiceMemoryCache`, `MOSImageMemoryCache` and `_MOSImageMemoryCache` while the app is backgrounded. Video players are left alone so they pause normally.
 
-### 2. Warm-Start Interval Spoofing
+### 2. Warm-Start Interval Spoofing (after the first background only; cold start is untouched)
 - `-[IGMainFeedViewController shouldRefreshFeedOnHotStart]` -> Returns `NO`.
-- `warmStartRefreshInterval`, `warmStartRefreshIntervalOnPeak`, `minimumWarmStartBackgroundedInterval`, `minimumWarmStartBackgroundedIntervalOnPeak` -> Returns `86400000.0s` (~1000 days).
-- `_timeSinceBackground` -> Returns `0.0s`.
-- `didEnterBackgroundDate`, `lastDidEnterBackgroundDate` -> Returns `[NSDate date]` (difference = 0.0s).
+- `warmStartRefreshInterval`, `warmStartRefreshIntervalOnPeak`, `minimumWarmStartBackgroundedInterval`, `minimumWarmStartBackgroundedIntervalOnPeak` -> Return `86400.0s` (24h); `warmStartRefreshTimerInSeconds` -> `86400`.
 
 ### 3. Auto-Scroll & Viewport Retention
-- During the `kWarmStartGraceWindow` (2.0s after returning to foreground):
-  - `scrollToTopAnimated:` is suppressed.
-  - `refreshFeedWithFetchReason:animated:` is suppressed.
+- During the `kWarmStartGraceWindow` (2.0s after returning to foreground), `scrollToTopAnimated:` is suppressed.
 - Outside the restoration window, all normal user gestures and manual refreshes remain fully functional.
+
+### Hook safety
+- Each hook keeps the exact original implementation it replaced, so hooked subclasses and `[super ...]` calls chain correctly.
+- A hook is installed only if the method's runtime type encoding matches it. A mismatch is skipped and logged (`Skipped -[Class sel]: encoding ...`) instead of reading the wrong registers.
 
 ---
 

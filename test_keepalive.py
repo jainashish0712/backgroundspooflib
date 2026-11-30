@@ -30,6 +30,7 @@ class MockKeepAliveEngine:
         self.foreground_timestamp = 0.0
 
         self.suppressed_purge_count = 0
+        self.suppressed_refresh_count = 0
         self.suppressed_scroll_count = 0
         self.spoofed_timer_count = 0
 
@@ -83,7 +84,7 @@ class MockKeepAliveEngine:
         with self._lock:
             if not self.has_entered_background:
                 return True
-            self.spoofed_timer_count += 1
+            self.suppressed_refresh_count += 1
             return False
 
     def hook_warm_start_refresh_interval(self):
@@ -154,6 +155,7 @@ class TestInstagramKeepAlive(unittest.TestCase):
 
         should_refresh = self.engine.hook_should_refresh_feed_on_hot_start()
         self.assertFalse(should_refresh)
+        self.assertEqual(self.engine.suppressed_refresh_count, 1)
 
         scrolled = self.engine.hook_scroll_to_top_animated(True)
         self.assertFalse(scrolled)
