@@ -20,9 +20,16 @@ When Instagram is minimized (swiped up to home or app switcher):
 - `-[IGMainFeedViewController shouldRefreshFeedOnHotStart]` -> Returns `NO`.
 - `warmStartRefreshInterval`, `warmStartRefreshIntervalOnPeak`, `minimumWarmStartBackgroundedInterval`, `minimumWarmStartBackgroundedIntervalOnPeak` -> Return `86400.0s` (24h); `warmStartRefreshTimerInSeconds` -> `86400`.
 
-### 3. Auto-Scroll & Viewport Retention
-- During the `kWarmStartGraceWindow` (2.0s after returning to foreground), `scrollToTopAnimated:` is suppressed.
+### 3. Auto-Scroll, Tab & Viewport Retention
+- From entering background until `kWarmStartGraceWindow` (2.0s) after returning, `scrollToTopAnimated:` is suppressed.
+- In the same window, `UITabBarController` switches to the first (Home) tab are blocked if you left on another tab (e.g. Reels). Switches to other tabs (deep links) pass through. This only works if Instagram's tab container is a `UITabBarController`; the diagnostics below tell you.
 - Outside the restoration window, all normal user gestures and manual refreshes remain fully functional.
+
+### On-screen diagnostics (`kShowDiagnostics`, on for now)
+- Cold launch: `KeepAlive: cold start | N hooks installed` plus the root view controller classes.
+- About 5s after returning: `resumed after Xs | tab A -> now B | blocked N tab reset(s) ...` plus the root classes.
+  - Banner missing entirely: the tweak isn't injected.
+  - `tab -1`: Instagram doesn't use `UITabBarController`, and the class names shown tell us what to hook instead.
 
 ### Hook safety
 - Each hook keeps the exact original implementation it replaced, so hooked subclasses and `[super ...]` calls chain correctly.

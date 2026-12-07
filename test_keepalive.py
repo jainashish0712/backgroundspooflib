@@ -31,6 +31,8 @@ class MockKeepAliveEngine:
 
         self.suppressed_purge_count = 0
         self.suppressed_refresh_count = 0
+        self.blocked_tab_switch_count = 0
+        self.tab_at_background = -1
         self.suppressed_scroll_count = 0
         self.spoofed_timer_count = 0
 
@@ -53,11 +55,22 @@ class MockKeepAliveEngine:
             return self.spoofed_timer_count
 
     # Lifecycle Events
-    def on_app_did_enter_background(self):
+    def on_app_did_enter_background(self, current_tab=-1):
         with self._lock:
             self.has_entered_background = True
             self.is_app_backgrounded = True
             self.background_timestamp = time.time()
+            self.tab_at_background = current_tab
+            self.is_restoring_from_warm_start = True
+
+    def hook_tab_switch(self, target):
+        """Returns True if the switch is allowed (mirrors ShouldBlockTabSwitch)."""
+        with self._lock:
+            saved = self.tab_at_background
+            if not self.is_restoring_from_warm_start or saved <= 0 or target != 0:
+                return True
+            self.blocked_tab_switch_count += 1
+            return False
 
     def on_app_will_enter_foreground(self):
         with self._lock:
@@ -167,6 +180,26 @@ class TestInstagramKeepAlive(unittest.TestCase):
 
         manual_scroll = self.engine.hook_scroll_to_top_animated(True)
         self.assertTrue(manual_scroll)
+
+    def test_tab_reset_blocked_only_on_resume_to_home(self):
+        # Cold start: never blocked
+        self.assertTrue(self.engine.hook_tab_switch(0))
+
+        # Left on Reels (tab 3); Instagram tries to jump to Home while resuming -> blocked
+        self.engine.on_app_did_enter_background(current_tab=3)
+        self.engine.on_app_will_enter_foreground()
+        self.assertFalse(self.engine.hook_tab_switch(0))
+        self.assertTrue(self.engine.hook_tab_switch(2))  # deep link to another tab still works
+        self.assertEqual(self.engine.blocked_tab_switch_count, 1)
+
+        # After the grace window the user can go Home
+        self.engine.end_warm_start_grace_window()
+        self.assertTrue(self.engine.hook_tab_switch(0))
+
+        # Left on Home: nothing to protect
+        self.engine.on_app_did_enter_background(current_tab=0)
+        self.engine.on_app_will_enter_foreground()
+        self.assertTrue(self.engine.hook_tab_switch(0))
 
     def test_multithreaded_concurrency(self):
         def worker():
